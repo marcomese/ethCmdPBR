@@ -332,7 +332,7 @@ static void readPeriods(axiRegisters_t* regDev, unsigned long long* gtuNs, unsig
 }
 
 static uint32_t cmdTrg(axiRegisters_t* regDev, int argc, char** argv, char* reply){
-    const char* use = "trg soft | trg external|pps|clkb enable|disable | trg normal | trg self <ns>|0|period";
+    const char* use = "trg soft | trg external|pps|clkb enable|disable | trg normal | trg self <ns>|0|period | trg hled 1|2 on|off";
     uint8_t onOff = 0;
     unsigned long long ns = 0, gtuNs = 0, selfNs = 0;
     uint16_t field = 0;
@@ -369,6 +369,15 @@ static uint32_t cmdTrg(axiRegisters_t* regDev, int argc, char** argv, char* repl
 
         snprintf(echo, sizeof(echo), "TRG %s %s", argv[1], onOff == ARG_ON ? "ENABLE" : "DISABLE");
         return sendPl(regDev, PL_CMD(CMD_TRG, src, onOff, 0), echo, reply);
+    }
+
+    /* trg hled 1|2 on|off: the HLED outputs repeat the PPS while enabled, run or not */
+    if(argc == 4 && strcmp(argv[1], "hled") == 0 && parseOnOff(argv[3], &onOff) == 0 &&
+       (strcmp(argv[2], "1") == 0 || strcmp(argv[2], "2") == 0)){
+        uint8_t led = (argv[2][0] == '1') ? ARG_ON : ARG_OFF;   /* led 1 = ARG_ON, led 2 = ARG_OFF, as pps gps 1|2 */
+
+        snprintf(echo, sizeof(echo), "TRG HLED %s %s", argv[2], onOff == ARG_ON ? "ON" : "OFF");
+        return sendPl(regDev, PL_CMD(CMD_TRG, ARG_HLED, led, onOff), echo, reply);
     }
 
     if(argc == 3 && strcmp(argv[1], "self") == 0){
@@ -679,7 +688,7 @@ typedef struct{
 static const family_t families[] = {
     {"run",     cmdRun,     "run start|stop | run timeout [<s>]"},
     {"busy",    cmdBusy,    "busy set|release"},
-    {"trg",     cmdTrg,     "trg soft | trg external|pps|clkb enable|disable | trg normal | trg self <ns>|0|period"},
+    {"trg",     cmdTrg,     "trg soft | trg external|pps|clkb enable|disable | trg normal | trg self <ns>|0|period | trg hled 1|2 on|off"},
     {"gps",     cmdGps,     "gps configure <word hi> <word lo>"},
     {"pps",     cmdPps,     "pps gps 1|2 | pps clkb | pps auto"},
     {"gtu",     cmdGtu,     "gtu internal <ns> | gtu external | gtu period"},

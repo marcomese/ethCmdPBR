@@ -30,13 +30,14 @@
 #define CMD_CNT     0xF0U
 #define CMD_CHN     0x3CU
 
-#define ARG_ON      0x0FU   /* start, set, enable, on, internal, soft, configure, pps gps, counter l1, gps 1 */
-#define ARG_OFF     0xF0U   /* stop, release, disable, off, external, pps clkb, counter evt, gps 2 */
+#define ARG_ON      0x0FU   /* start, set, enable, on, internal, soft, configure, pps gps, counter l1, gps 1, hled 1 */
+#define ARG_OFF     0xF0U   /* stop, release, disable, off, external, pps clkb, counter evt, gps 2, hled 2 */
 #define ARG_PPS     0x33U   /* trg pps, pps auto, counter gtu, ch xgamma */
 #define ARG_NORMAL  0xCCU   /* trg normal, counter all */
 #define ARG_CLKB    0x55U   /* trg clkb */
 #define ARG_SELF    0xAAU   /* trg self */
 #define ARG_ALL     0xFFU   /* channel "all" */
+#define ARG_HLED    0x66U   /* trg hled (1 and 2, selected by ARG1) */
 
 #define PL_CMD(c, a0, a1, a2) \
     (((uint32_t)(c) << 24) | ((uint32_t)(a0) << 16) | ((uint32_t)(a1) << 8) | (uint32_t)(a2))
