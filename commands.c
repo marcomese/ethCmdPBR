@@ -1,4 +1,5 @@
 #include <stdarg.h>
+#include <poll.h>
 #include "commands.h"
 #include "gps.h"
 
@@ -250,8 +251,59 @@ static int encodeSelfPeriod(unsigned long long ns, uint16_t* field, char* reply)
     return -1;
 }
 
+/* The PL answers a rejected word with a pulse on the nack irq (send_nack in
+ * command_decoder.vhd) and an accepted one with nothing, so after every write
+ * we wait a few ms for it. The words are written one at a time (decodeCmdStr
+ * runs under the global mutex), so a NACK always belongs to the last word. */
+#define NACK_WAIT_MS 5
+
+static int nackFd = -1;
+
+void commandsInit(int fdNack){
+    nackFd = fdNack;
+}
+
+/* drop a NACK left over from a word nobody waited for, then enable the irq
+ * (uio_pdrv_genirq disables it after each interrupt until 1 is written) */
+static void nackArm(void){
+    struct pollfd pfd = { .fd = nackFd, .events = POLLIN };
+    uint32_t val = 0;
+
+    if(poll(&pfd, 1, 0) > 0 && (pfd.revents & POLLIN))
+        read(nackFd, &val, sizeof(val));
+
+    val = 1;
+    write(nackFd, &val, sizeof(val));
+}
+
+static int nackReceived(void){
+    struct pollfd pfd = { .fd = nackFd, .events = POLLIN };
+    uint32_t val = 0;
+    int ret;
+
+    do{
+        ret = poll(&pfd, 1, NACK_WAIT_MS);
+    }while(ret < 0 && errno == EINTR);
+
+    if(ret > 0 && (pfd.revents & POLLIN)){
+        read(nackFd, &val, sizeof(val));
+        return 1;
+    }
+
+    return 0;
+}
+
 static uint32_t sendPl(axiRegisters_t* regDev, uint32_t word, const char* echo, char* reply){
+    if(nackFd >= 0)
+        nackArm();
+
     writeReg(regDev->ctrlReg, CTRL_REG_ADDR, CMD_RECV_ADDR, word);
+
+    if(nackFd >= 0 && nackReceived()){
+        snprintf(reply, TCP_SND_BUF, "Error: %s rejected by the PL (NACK)\n", echo);
+        return CMD_ERROR;
+    }
+
     snprintf(reply, TCP_SND_BUF, "%s\n", echo);
     return word;
 }

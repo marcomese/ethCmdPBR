@@ -82,5 +82,7 @@
 #define TCP_SND_BUF          2048
 
 uint32_t decodeCmdStr(axiRegisters_t* regDev, int connfd, char* ethStr, int nBytes);
+/* fd of the "nack" UIO: every word written to the PL is checked against it (-1: no check) */
+void commandsInit(int fdNack);
 
 #endif

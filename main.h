@@ -139,7 +139,8 @@ typedef struct pbrData{
     uint32_t     gtuCount;
     uint32_t     ppsCount;
     uint32_t     clk40MCount;
-    uint32_t     trgFlag;
+    uint16_t     clkID;
+    uint16_t     trgFlag;
     uint32_t     aliveTime;
     uint32_t     deadTime;
     uint32_t     statusLo;

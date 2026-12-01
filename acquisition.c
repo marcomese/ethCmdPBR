@@ -83,16 +83,17 @@ static uint32_t resyncLastEvt(chkFifoArgs_t* chkArg){
 
 /* builds the record from the DMA buffer and appends it to out (when open);
  * returns its event number */
-static uint32_t writeRecord(chkFifoArgs_t* chkArg, uint32_t header, FILE* out){
+static uint32_t writeRecord(chkFifoArgs_t* chkArg, uint16_t clkID, FILE* out){
     pbrData_t data = {0};
 
-    data.header = header;
+    data.header = DATA_HEADER;
     pthread_mutex_lock(chkArg->mtx);
     data.unixTime    = (uint32_t)time(NULL);
     data.evtCount    = *(chkArg->fifoData+EVTCNT_IDX);
     data.gtuCount    = *(chkArg->fifoData+GTUCNT_IDX);
     data.ppsCount    = *(chkArg->fifoData+PPSCNT_IDX);
     data.clk40MCount = *(chkArg->fifoData+CLK40_IDX);
+    data.clkID       = clkID;
     data.trgFlag     = *(chkArg->fifoData+TRGFLG_IDX);
     data.aliveTime   = *(chkArg->fifoData+ALIVET_IDX);
     data.deadTime    = *(chkArg->fifoData+DEADT_IDX);
@@ -118,8 +119,7 @@ void* checkFifoThread(void *arg){
     chkFifoArgs_t* chkArg = (chkFifoArgs_t*)arg;
     /* boardID is set before this thread starts and never modified: no lock needed */
     const uint8_t  boardID = *(chkArg->boardID);
-    const uint32_t header  = boardID ? ((boardID+0x30) << 24) | (DATA_HEADER & 0x00FFFFFF)
-                                     : DATA_HEADER;
+    const uint16_t clkID   = ((boardID+0x30) << 8) | 0x43;
     uint32_t statusReg = 0;
     uint32_t running = 0;
     uint32_t wasRunning = 0;
@@ -191,7 +191,7 @@ void* checkFifoThread(void *arg){
                         fprintf(stderr, "Error in opening file %s\n", out.name);
                 }
 
-                lastEvt = writeRecord(chkArg, header, out.file);
+                lastEvt = writeRecord(chkArg, clkID, out.file);
             }
         }else{
             out.eventCounter = 0;

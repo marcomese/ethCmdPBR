@@ -153,6 +153,11 @@ int main(){
     chkFifoArg.regs     = &axiRegs;
     chkFifoArg.fifoData = fifoData;
     chkFifoArg.gpsStr   = gpsStr;
+    int fdNack = openUioByName("nack");
+    if(fdNack < 0)
+        fprintf(stderr,"Warning: UIO for nack not found, commands rejected by the PL will not be reported\n");
+    commandsInit(fdNack);
+
     chkFifoArg.fdTrg    = openUioByName("trig");
     chkFifoArg.mtx      = &mtx;
 
