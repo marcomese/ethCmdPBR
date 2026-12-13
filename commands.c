@@ -5,7 +5,7 @@
 
 #define COUNT(ARRAY) (sizeof(ARRAY) / sizeof(*ARRAY))
 
-/* status_register, fixed block (bit 13..0), from command_decoder.vhd */
+/* status_register, fixed block (bit 31..0), from command_decoder.vhd */
 #define RUN_POS         0U   /* running (run active: run cmd + all selected zynq busy low) */
 #define RUNCTRLBUSY_POS 1U   /* runCtrlBusy    */
 #define PLAXISBUSY_POS  2U   /* plToAxiSBusy: adapter busy OR downstream FIFO not ready */
@@ -17,11 +17,13 @@
 #define TIMEOUT_POS     11U  /* a selected zynq kept its busy high longer than the run timeout */
 #define GTUSEL_POS      12U  /* internal GTU selected   */
 #define CLK40SEL_POS    13U  /* internal clk40M selected */
+#define LEDTRG_POS      14U  /* HLED 1..2 enabled (2 bit) -> bit 15..14 */
+#define FLGW_POS        16U  /* trigger flags gate width, clock cycles (16 bit) -> bit 31..16 */
+#define FLGW_MASK       0xFFFFU
 
-/* parametric block, stacked from bit 14 */
-#define PARAM_BASE      14U
-#define XGAMMA_POS      (PARAM_BASE)                  /* ZYNQ_NUM   bit */
-#define TIMEOUTFLAG_POS (XGAMMA_POS      + ZYNQ_NUM)  /* ZYNQ_NUM   bit */
+/* parametric block, stacked from bit 32 */
+#define PARAM_BASE      32U
+#define TIMEOUTFLAG_POS (PARAM_BASE)                  /* ZYNQ_NUM   bit */
 #define EXTTRG_POS      (TIMEOUTFLAG_POS + ZYNQ_NUM)  /* EXTTRG_NUM bit */
 #define PPSEN_POS       (EXTTRG_POS      + EXTTRG_NUM)/* PPS_NUM    bit */
 #define PPSPRES_POS     (PPSEN_POS       + PPS_NUM)   /* PPS_NUM    bit */
@@ -80,19 +82,9 @@ static void appendField(char* dst, const char* label, uint64_t reg, uint8_t base
     }
 }
 
-/* xGammaChannel is one hot: "OFF", "CH<nn>", or the raw field if more than one bit is set */
-static void appendXGamma(char* dst, uint64_t reg){
-    char tempStr[STATUS_ID_MAX_LEN] = "";
-    unsigned int field = (unsigned int)((reg >> XGAMMA_POS) & ((1U << ZYNQ_NUM) - 1U));
-
-    if(field == 0)
-        snprintf(tempStr, STATUS_ID_MAX_LEN, "XGAMMA=OFF ");
-    else if((field & (field - 1U)) == 0)
-        snprintf(tempStr, STATUS_ID_MAX_LEN, "XGAMMA=CH%02d ", __builtin_ctz(field));
-    else
-        snprintf(tempStr, STATUS_ID_MAX_LEN, "XGAMMA=0x%02X ", field);
-
-    strncat(dst, tempStr, STATUS_ID_MAX_LEN);
+/* trigger flags gate width from the status register, clock cycles */
+static unsigned int flagsGateCycles(uint64_t reg){
+    return (unsigned int)((reg >> FLGW_POS) & FLGW_MASK);
 }
 
 /* MASTERSLAVE register: "MSTR" / "SLV " written by command_decoder.vhd */
@@ -139,13 +131,18 @@ static void decodeStatusReg(uint64_t statusReg, uint32_t masterSlave, uint32_t p
     appendBit(resStr, "GTUINT",     statusReg, GTUSEL_POS);
     appendBit(resStr, "CLK40INT",   statusReg, CLK40SEL_POS);
 
-    appendXGamma(resStr, statusReg);
+    /* numbered 1..2 as in "trg hled 1|2" */
+    snprintf(tempStr, STATUS_ID_MAX_LEN, "HLED1=%d HLED2=%d FLAGWIDTH=%uns ",
+             (int)((statusReg >> LEDTRG_POS) & 1U), (int)((statusReg >> (LEDTRG_POS + 1U)) & 1U),
+             flagsGateCycles(statusReg) * (unsigned int)PL_CLK_NS);
+    strncat(resStr, tempStr, STATUS_ID_MAX_LEN);
+
     appendField(resStr, "TOUTFLG", statusReg, TIMEOUTFLAG_POS, ZYNQ_NUM);
     appendField(resStr, "EXTTRG",  statusReg, EXTTRG_POS,      EXTTRG_NUM);
     appendField(resStr, "PPSEN",   statusReg, PPSEN_POS,       PPS_NUM);
     appendField(resStr, "PPSPRES", statusReg, PPSPRES_POS,     PPS_NUM);
-    appendField(resStr, "ZQ",      statusReg, ZQEN_POS,        ZYNQ_NUM);
-    appendField(resStr, "ZQBUSY",  statusReg, ZQBUSY_POS,      ZYNQ_NUM);
+    appendField(resStr, "CH",      statusReg, ZQEN_POS,        ZYNQ_NUM);
+    appendField(resStr, "CHBUSY",  statusReg, ZQBUSY_POS,      ZYNQ_NUM);
 
     snprintf(tempStr, STATUS_ID_MAX_LEN, "MODE=%s RUNTOUT=%" PRIu32 "s GTUPERIOD=%lluns ",
              modeStr(masterSlave), runTimeout, gtuNs);
@@ -384,7 +381,7 @@ static void readPeriods(axiRegisters_t* regDev, unsigned long long* gtuNs, unsig
 }
 
 static uint32_t cmdTrg(axiRegisters_t* regDev, int argc, char** argv, char* reply){
-    const char* use = "trg soft | trg external|pps|clkb enable|disable | trg normal | trg self <ns>|0|period | trg hled 1|2 on|off";
+    const char* use = "trg soft | trg external|pps|clkb enable|disable | trg normal | trg self <ns>|0|period | trg hled 1|2 on|off | trg flagwidth [<ns>]";
     uint8_t onOff = 0;
     unsigned long long ns = 0, gtuNs = 0, selfNs = 0;
     uint16_t field = 0;
@@ -421,6 +418,24 @@ static uint32_t cmdTrg(axiRegisters_t* regDev, int argc, char** argv, char* repl
 
         snprintf(echo, sizeof(echo), "TRG %s %s", argv[1], onOff == ARG_ON ? "ENABLE" : "DISABLE");
         return sendPl(regDev, PL_CMD(CMD_TRG, src, onOff, 0), echo, reply);
+    }
+
+    /* trg flagwidth [<ns>]: after a trigger every trigger line going high within <ns> is kept in the flags
+       (0 = lines sampled at the trigger only); step PL_CLK_NS, max FLGW_MASK cycles */
+    if(argc >= 2 && strcmp(argv[1], "flagwidth") == 0){
+        if(argc == 2){
+            uint64_t status = readPl(regDev, STATUS_REG_ADDR, STATUS_LO_ADDR);
+
+            snprintf(reply, TCP_SND_BUF, "TRG FLAGWIDTH=%uns\n", flagsGateCycles(status) * (unsigned int)PL_CLK_NS);
+            return CMD_LOCAL;
+        }
+        if(argc == 3 && parseUInt(argv[2], &ns) == 0 && ns % PL_CLK_NS == 0 && ns / PL_CLK_NS <= FLGW_MASK){
+            unsigned long long cyc = ns / PL_CLK_NS;
+
+            snprintf(echo, sizeof(echo), "TRG FLAGWIDTH %llu ns", ns);
+            return sendPl(regDev, PL_CMD(CMD_TRG, ARG_FLG, cyc >> 8, cyc & 0xFF), echo, reply);
+        }
+        return usage(use, reply);
     }
 
     /* trg hled 1|2 on|off: the HLED outputs repeat the PPS while enabled, run or not */
@@ -663,7 +678,7 @@ static uint32_t cmdCounter(axiRegisters_t* regDev, int argc, char** argv, char* 
 }
 
 static uint32_t cmdCh(axiRegisters_t* regDev, int argc, char** argv, char* reply){
-    const char* use = "ch enable|disable <n>|all | ch xgamma on|off <n>";
+    const char* use = "ch enable|disable <n>|all";
     uint8_t onOff = 0, code = 0;
     int idx = -1;
     char echo[STATUS_ID_MAX_LEN] = "";
@@ -671,15 +686,6 @@ static uint32_t cmdCh(axiRegisters_t* regDev, int argc, char** argv, char* reply
     if(argc == 3 && parseOnOff(argv[1], &onOff) == 0 && parseChannel(argv[2], &code, &idx) == 0){
         snprintf(echo, sizeof(echo), "CH %s %s", onOff == ARG_ON ? "ENABLE" : "DISABLE", argv[2]);
         return sendPl(regDev, PL_CMD(CMD_CHN, onOff, code, 0), echo, reply);
-    }
-
-    if(argc >= 2 && strcmp(argv[1], "xgamma") == 0){
-        if(argc == 4 && strcmp(argv[2], "on") == 0 && parseChannel(argv[3], &code, &idx) == 0 && idx >= 0){
-            snprintf(echo, sizeof(echo), "CH XGAMMA ON %d", idx);
-            return sendPl(regDev, PL_CMD(CMD_CHN, ARG_PPS, ARG_ON, code), echo, reply);
-        }
-        if(argc == 3 && strcmp(argv[2], "off") == 0)
-            return sendPl(regDev, PL_CMD(CMD_CHN, ARG_PPS, ARG_OFF, 0), "CH XGAMMA OFF", reply);
     }
 
     return usage(use, reply);
@@ -740,13 +746,13 @@ typedef struct{
 static const family_t families[] = {
     {"run",     cmdRun,     "run start|stop | run timeout [<s>]"},
     {"busy",    cmdBusy,    "busy set|release"},
-    {"trg",     cmdTrg,     "trg soft | trg external|pps|clkb enable|disable | trg normal | trg self <ns>|0|period | trg hled 1|2 on|off"},
+    {"trg",     cmdTrg,     "trg soft | trg external|pps|clkb enable|disable | trg normal | trg self <ns>|0|period | trg hled 1|2 on|off | trg flagwidth [<ns>]"},
     {"gps",     cmdGps,     "gps configure <word hi> <word lo>"},
     {"pps",     cmdPps,     "pps gps 1|2 | pps clkb | pps auto"},
     {"gtu",     cmdGtu,     "gtu internal <ns> | gtu external | gtu period"},
     {"clk40m",  cmdClk40m,  "clk40m internal|external"},
     {"counter", cmdCounter, "counter l1 <n>|all [reset] | counter evt|gtu|all [reset]"},
-    {"ch",      cmdCh,      "ch enable|disable <n>|all | ch xgamma on|off <n>"},
+    {"ch",      cmdCh,      "ch enable|disable <n>|all"},
     {"rate",    cmdRate,    "rate [all] | rate l1 <n>|all | rate trg ext|clkb|out | rate gtu | rate clk40m"},
     {"mode",    cmdMode,    "mode"},
     {"status",  cmdStatus,  "status [raw]"},
