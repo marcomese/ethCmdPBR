@@ -496,8 +496,11 @@ static uint32_t cmdPps(axiRegisters_t* regDev, int argc, char** argv, char* repl
         return sendPl(regDev, PL_CMD(CMD_PPS, ARG_OFF, 0, 0), "PPS CLKB", reply);
     if(argc == 2 && strcmp(argv[1], "auto") == 0)
         return sendPl(regDev, PL_CMD(CMD_PPS, ARG_PPS, 0, 0), "PPS AUTO", reply);
+    /* internal PPS even with an external source connected (also the default after a PL reset) */
+    if(argc == 2 && strcmp(argv[1], "internal") == 0)
+        return sendPl(regDev, PL_CMD(CMD_PPS, ARG_SELF, 0, 0), "PPS INTERNAL", reply);
 
-    return usage("pps gps 1|2 | pps clkb | pps auto", reply);
+    return usage("pps gps 1|2 | pps clkb | pps auto | pps internal", reply);
 }
 
 static uint32_t cmdGtu(axiRegisters_t* regDev, int argc, char** argv, char* reply){
@@ -748,7 +751,7 @@ static const family_t families[] = {
     {"busy",    cmdBusy,    "busy set|release"},
     {"trg",     cmdTrg,     "trg soft | trg external|pps|clkb enable|disable | trg normal | trg self <ns>|0|period | trg hled 1|2 on|off | trg flagwidth [<ns>]"},
     {"gps",     cmdGps,     "gps configure <word hi> <word lo>"},
-    {"pps",     cmdPps,     "pps gps 1|2 | pps clkb | pps auto"},
+    {"pps",     cmdPps,     "pps gps 1|2 | pps clkb | pps auto | pps internal"},
     {"gtu",     cmdGtu,     "gtu internal <ns> | gtu external | gtu period"},
     {"clk40m",  cmdClk40m,  "clk40m internal|external"},
     {"counter", cmdCounter, "counter l1 <n>|all [reset] | counter evt|gtu|all [reset]"},

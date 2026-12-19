@@ -35,7 +35,7 @@
 #define ARG_PPS     0x33U   /* trg pps, pps auto, counter gtu, run timeout */
 #define ARG_NORMAL  0xCCU   /* trg normal, counter all */
 #define ARG_CLKB    0x55U   /* trg clkb */
-#define ARG_SELF    0xAAU   /* trg self */
+#define ARG_SELF    0xAAU   /* trg self, pps internal */
 #define ARG_ALL     0xFFU   /* channel "all" */
 #define ARG_HLED    0x66U   /* trg hled (1 and 2, selected by ARG1) */
 #define ARG_FLG     0x3CU   /* trg flagwidth (gate in clock cycles in ARG1:ARG2) */
