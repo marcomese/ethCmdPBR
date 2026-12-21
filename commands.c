@@ -110,8 +110,9 @@ static void decodePeriods(uint32_t periods, unsigned long long* gtuNs, unsigned 
     *selfNs = (unsigned long long)count * unit;
 }
 
-static void decodeStatusReg(uint64_t statusReg, uint32_t masterSlave, uint32_t periods, uint32_t runTimeout,
+static void decodeStatusReg(uint64_t statusReg, uint32_t masterSlave, uint32_t periods, uint32_t trgFlgReg,
                             char* statusStr){
+    uint32_t runTimeout = (trgFlgReg >> RUN_TOUT_POS) & RUN_TOUT_MASK;
     uint8_t runCtrlState = 0;
     unsigned long long gtuNs = 0, selfNs = 0;
     char resStr[TCP_SND_BUF] = "";
@@ -143,6 +144,7 @@ static void decodeStatusReg(uint64_t statusReg, uint32_t masterSlave, uint32_t p
     appendField(resStr, "PPSPRES", statusReg, PPSPRES_POS,     PPS_NUM);
     appendField(resStr, "CH",      statusReg, ZQEN_POS,        ZYNQ_NUM);
     appendField(resStr, "CHBUSY",  statusReg, ZQBUSY_POS,      ZYNQ_NUM);
+    appendField(resStr, "CHCLKB",  trgFlgReg, CLKB_CH_POS,     ZYNQ_NUM);
 
     snprintf(tempStr, STATUS_ID_MAX_LEN, "MODE=%s RUNTOUT=%" PRIu32 "s GTUPERIOD=%lluns ",
              modeStr(masterSlave), runTimeout, gtuNs);
@@ -681,7 +683,7 @@ static uint32_t cmdCounter(axiRegisters_t* regDev, int argc, char** argv, char* 
 }
 
 static uint32_t cmdCh(axiRegisters_t* regDev, int argc, char** argv, char* reply){
-    const char* use = "ch enable|disable <n>|all";
+    const char* use = "ch enable|disable <n>|all | ch clkb <n> on|off";
     uint8_t onOff = 0, code = 0;
     int idx = -1;
     char echo[STATUS_ID_MAX_LEN] = "";
@@ -689,6 +691,13 @@ static uint32_t cmdCh(axiRegisters_t* regDev, int argc, char** argv, char* reply
     if(argc == 3 && parseOnOff(argv[1], &onOff) == 0 && parseChannel(argv[2], &code, &idx) == 0){
         snprintf(echo, sizeof(echo), "CH %s %s", onOff == ARG_ON ? "ENABLE" : "DISABLE", argv[2]);
         return sendPl(regDev, PL_CMD(CMD_CHN, onOff, code, 0), echo, reply);
+    }
+    /* ch clkb <n> on: channel <n> is connected to a clock board, which does not get back
+     * the triggers started by its own L1 */
+    if(argc == 4 && strcmp(argv[1], "clkb") == 0 && parseChannel(argv[2], &code, &idx) == 0 &&
+       idx >= 0 && parseOnOff(argv[3], &onOff) == 0){   /* one clock board only: no "all" */
+        snprintf(echo, sizeof(echo), "CH CLKB %s %s", argv[2], onOff == ARG_ON ? "ON" : "OFF");
+        return sendPl(regDev, PL_CMD(CMD_CHN, ARG_CLKB, code, onOff), echo, reply);
     }
 
     return usage(use, reply);
@@ -700,10 +709,10 @@ static uint32_t cmdStatus(axiRegisters_t* regDev, int argc, char** argv, char* r
     status |= (uint64_t)readPl(regDev, STATUS_REG_ADDR, STATUS_HI_ADDR) << 32;
     uint32_t masterSlave = readPl(regDev, ALIVEDEAD_REG_ADDR, MASTERSLAVE_ADDR);
     uint32_t periods     = readPl(regDev, L1CNT_46_REG_ADDR, PERIODS_ADDR);
-    uint32_t runTimeout  = readRunTimeout(regDev);
+    uint32_t trgFlgReg   = readPl(regDev, STATUS_REG_ADDR, TRGFLG_ADDR);
 
     if(argc == 1){
-        decodeStatusReg(status, masterSlave, periods, runTimeout, reply);
+        decodeStatusReg(status, masterSlave, periods, trgFlgReg, reply);
         return CMD_LOCAL;
     }
     if(argc == 2 && strcmp(argv[1], "raw") == 0){
@@ -755,7 +764,7 @@ static const family_t families[] = {
     {"gtu",     cmdGtu,     "gtu internal <ns> | gtu external | gtu period"},
     {"clk40m",  cmdClk40m,  "clk40m internal|external"},
     {"counter", cmdCounter, "counter l1 <n>|all [reset] | counter evt|gtu|all [reset]"},
-    {"ch",      cmdCh,      "ch enable|disable <n>|all"},
+    {"ch",      cmdCh,      "ch enable|disable <n>|all | ch clkb <n> on|off"},
     {"rate",    cmdRate,    "rate [all] | rate l1 <n>|all | rate trg ext|clkb|out | rate gtu | rate clk40m"},
     {"mode",    cmdMode,    "mode"},
     {"status",  cmdStatus,  "status [raw]"},
