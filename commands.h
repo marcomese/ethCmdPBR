@@ -34,7 +34,7 @@
 #define ARG_OFF     0xF0U   /* stop, release, disable, off, external, pps clkb, counter evt, gps 2, hled 2 */
 #define ARG_PPS     0x33U   /* trg pps, pps auto, counter gtu, run timeout */
 #define ARG_NORMAL  0xCCU   /* trg normal, counter all */
-#define ARG_CLKB    0x55U   /* trg clkb, ch clkb */
+#define ARG_CLKB    0x55U   /* trg clkb */
 #define ARG_SELF    0xAAU   /* trg self, pps internal */
 #define ARG_ALL     0xFFU   /* channel "all" */
 #define ARG_HLED    0x66U   /* trg hled (1 and 2, selected by ARG1) */
