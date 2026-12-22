@@ -54,7 +54,7 @@ const char runCtrlDecode[16][STATUS_ID_MAX_LEN] = {
     "TRGEXT",
     "TRGPPS",
     "BUSYCPU",
-    "BUSYZYNQ",
+    "WAITBUSY",
     "BUSY",
     "BUSYZQMNG",
     "",
